@@ -266,16 +266,16 @@ item.append(title, details, refillBtn);
   select.replaceChildren();
 
   const { data, error } = await db
-    .from("products")
-    .select("id,name,stock,price")
-    .eq("shop_id", shop.id)
-    .order("name");
+  .from("products")
+  .select("id,name,stock,price")
+  .eq("shop_id", shop.id)
+  .order("name");
 
-  if (error) {
-    status("โหลดสินค้าไม่สำเร็จ: " + error.message);
-    el("sellBtn").disabled = true;
-    return;
-  }
+console.log("ข้อมูลสินค้าสำหรับขาย:", {
+  data,
+  error,
+  shopId: shop.id
+});
 
   const available = data.filter(p => p.stock > 0);
 
