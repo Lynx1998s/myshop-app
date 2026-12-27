@@ -139,7 +139,57 @@ async function start() {
         " | ต้นทุน " + money(p.cost) +
         " | คงเหลือ " + p.stock + " ชิ้น";
 
-      item.append(title, details);
+      const refillBtn = document.createElement("button");
+refillBtn.type = "button";
+refillBtn.textContent = "➕ เติมสต๊อก";
+
+refillBtn.addEventListener("click", async () => {
+  const raw = prompt(
+    "ต้องการเติมสต๊อกสินค้า " + p.name + " กี่ชิ้น?"
+  );
+
+  if (raw === null) return;
+
+  const qty = Number(raw);
+
+  if (
+    !raw.trim() ||
+    !Number.isSafeInteger(qty) ||
+    qty <= 0 ||
+    qty > 2147483647
+  ) {
+    status("กรุณากรอกจำนวนเต็มที่มากกว่า 0");
+    return;
+  }
+
+  refillBtn.disabled = true;
+  status("กำลังเติมสต๊อก...");
+
+  try {
+    const { data, error } = await db.rpc(
+      "add_product_stock",
+      {
+        p_product_id: p.id,
+        p_quantity: qty
+      }
+    );
+
+    if (error) throw error;
+
+    await loadProducts();
+
+    status(
+      "✅ เติมสต๊อกสำเร็จ คงเหลือ " +
+      data + " ชิ้น"
+    );
+  } catch (error) {
+    status("เติมสต๊อกไม่สำเร็จ: " + error.message);
+  } finally {
+    refillBtn.disabled = false;
+  }
+});
+
+item.append(title, details, refillBtn);
       list.appendChild(item);
     });
   }
