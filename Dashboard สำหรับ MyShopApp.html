@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MyShopApp | Dashboard</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:22px;background:#f1f5f9;color:#1e293b;font:16px Tahoma,sans-serif}main{max-width:1050px;margin:auto}h1{color:#2563eb;margin-bottom:8px}a{color:#2563eb}nav{display:flex;gap:15px;flex-wrap:wrap;margin:14px 0}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.card{background:#fff;border-radius:14px;padding:19px;margin:14px 0;box-shadow:0 2px 10px #0001}.metric{margin:0}.metric span{display:block;color:#64748b;font-size:14px}.metric strong{display:block;font-size:25px;margin-top:9px;color:#1d4ed8;overflow-wrap:anywhere}.row{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #e2e8f0;padding:12px 0}.row:last-child{border-bottom:0}.muted{color:#64748b}button{background:#2563eb;color:#fff;border:0;border-radius:8px;padding:10px 15px;cursor:pointer}button:disabled{opacity:.5}button:focus-visible,a:focus-visible{outline:3px solid #f59e0b}#chart{width:100%;height:260px;display:block}#message{overflow-wrap:anywhere}@media(max-width:800px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:440px){.grid{grid-template-columns:1fr}}
+</style></head><body><main>
+<h1>📊 MyShopApp Dashboard</h1><p id="account" class="muted">กำลังตรวจสอบบัญชี...</p>
+<nav><a href="./products.html">📦 สินค้าและขาย</a><a href="./sales-history.html">🧾 ประวัติและใบเสร็จ</a><button id="refresh" type="button">🔄 โหลดข้อมูลใหม่</button></nav>
+<div class="grid"><section class="card metric"><span>💰 ยอดขายวันนี้</span><strong id="todaySales">฿0.00</strong></section><section class="card metric"><span>📈 กำไรขั้นต้นวันนี้</span><strong id="todayProfit">฿0.00</strong></section><section class="card metric"><span>📅 ยอดขายเดือนนี้</span><strong id="monthSales">฿0.00</strong></section><section class="card metric"><span>🧮 กำไรขั้นต้นเดือนนี้</span><strong id="monthProfit">฿0.00</strong></section></div>
+<section class="card"><h2>📊 ยอดขายย้อนหลัง 7 วัน</h2><canvas id="chart" role="img" aria-label="กราฟแท่งยอดขายรายวันย้อนหลัง 7 วัน"></canvas><p class="muted">วันที่และเวลาคำนวณตามเขตเวลาไทย (Asia/Bangkok)</p></section>
+<section class="card"><h2>🏆 สินค้าขายดีเดือนนี้</h2><div id="topProducts">กำลังโหลด...</div></section>
+<p id="message" role="status" aria-live="polite"></p><p class="muted">กำไรขั้นต้น = ยอดขายหักต้นทุนสินค้า ยังไม่รวมค่าใช้จ่ายอื่น</p>
+</main><script type="module">
+import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
+const URL='https://slkgqhthtonwwjwtpxnv.supabase.co';
+const KEY='sb_publishable_BRF4ai3EPb18BDWVtv9phQ__tshGpXA';
+const db=createClient(URL,KEY),$=id=>document.getElementById(id);
+const money=n=>'฿'+n.toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2});
+const msg=t=>$('message').textContent=t;
+const fmt=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'});
+function dayKey(date){const p=Object.fromEntries(fmt.formatToParts(date).filter(x=>x.type!=='literal').map(x=>[x.type,x.value]));return `${p.year}-${p.month}-${p.day}`}
+function add(parent,tag,text){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
+function drawChart(days,amounts){
+ const canvas=$('chart'),w=Math.max(280,canvas.clientWidth),h=260,dpr=window.devicePixelRatio||1;
+ canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
+ const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);ctx.clearRect(0,0,w,h);
+ const left=58,right=15,top=24,bottom=42,plotH=h-top-bottom,plotW=w-left-right;
+ const max=Math.max(1,...amounts);const maxScale=max*1.12;
+ ctx.font='12px Tahoma';ctx.fillStyle='#475569';ctx.strokeStyle='#e2e8f0';ctx.lineWidth=1;
+ for(let i=0;i<=4;i++){const y=top+plotH*i/4;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(w-right,y);ctx.stroke();ctx.textAlign='right';ctx.fillText(Math.round(maxScale*(4-i)/4).toLocaleString('th-TH'),left-8,y+4)}
+ const gap=plotW/7,bw=Math.min(55,gap*.65);
+ days.forEach((day,i)=>{const x=left+i*gap+(gap-bw)/2,bh=amounts[i]/maxScale*plotH;
+ ctx.fillStyle='#2563eb';ctx.fillRect(x,top+plotH-bh,bw,bh);ctx.fillStyle='#475569';ctx.textAlign='center';ctx.fillText(day.slice(8)+'/'+day.slice(5,7),x+bw/2,h-16)});
+}
+let lastDays=[],lastAmounts=[];
+window.addEventListener('resize',()=>{if(lastDays.length)drawChart(lastDays,lastAmounts)});
+async function start(){
+ const {data:auth,error:authError}=await db.auth.getUser();
+ if(authError||!auth.user){$('account').textContent='ยังไม่ได้เข้าสู่ระบบ';msg('กรุณาเข้าสู่ระบบที่ login.html ก่อน');return}
+ const {data:shops,error:shopError}=await db.from('shops').select('id,name').eq('owner_id',auth.user.id).order('created_at',{ascending:true}).limit(1);
+ if(shopError)throw shopError;
+ if(!shops?.length){msg('ยังไม่มีร้านค้า กรุณาสร้างร้านค้าที่ shop.html');return}
+ const shop=shops[0];$('account').textContent='บัญชี: '+auth.user.email+' | ร้าน: '+shop.name;
+ async function load(){
+ $('refresh').disabled=true;msg('กำลังโหลดข้อมูลยอดขาย...');
+ try{
+  const now=new Date(),today=dayKey(now),month=today.slice(0,7);
+  const days=Array.from({length:7},(_,i)=>dayKey(new Date(now.getTime()-(6-i)*86400000)));
+  const earliest=days[0]+'T00:00:00+07:00';
+  // Read all rows for this month or the seven-day graph, whichever starts earlier.
+  const monthStart=month+'-01T00:00:00+07:00';
+  const startDate=earliest<monthStart?earliest:monthStart;
+  const rows=[];const pageSize=500;let truncated=false;
+  for(let offset=0;offset<20000;offset+=pageSize){
+   const {data,error}=await db.from('sales').select('id,product_name,quantity,unit_price,unit_cost,total,created_at')
+     .eq('shop_id',shop.id).gte('created_at',startDate).order('created_at',{ascending:true}).order('id',{ascending:true}).range(offset,offset+pageSize-1);
+   if(error)throw error;
+   rows.push(...data);
+   if(data.length<pageSize)break;
+   if(offset+pageSize>=20000)truncated=true;
+  }
+  let todaySales=0,todayProfit=0,monthSales=0,monthProfit=0;
+  const byDay=new Map(days.map(d=>[d,0]));const byProduct=new Map();
+  for(const s of rows){
+   const date=dayKey(new Date(s.created_at));const qty=Number(s.quantity),price=Number(s.unit_price),cost=Number(s.unit_cost);
+   const revenue=Number(s.total??qty*price),profit=(price-cost)*qty;
+   if(date===today){todaySales+=revenue;todayProfit+=profit}
+   if(date.startsWith(month)){
+    monthSales+=revenue;monthProfit+=profit;
+    const p=byProduct.get(s.product_name)||{name:s.product_name,qty:0,revenue:0};p.qty+=qty;p.revenue+=revenue;byProduct.set(s.product_name,p);
+   }
+   if(byDay.has(date))byDay.set(date,byDay.get(date)+revenue);
+  }
+  $('todaySales').textContent=money(todaySales);$('todayProfit').textContent=money(todayProfit);
+  $('monthSales').textContent=money(monthSales);$('monthProfit').textContent=money(monthProfit);
+  lastDays=days;lastAmounts=days.map(d=>byDay.get(d));drawChart(lastDays,lastAmounts);
+  const list=$('topProducts');list.replaceChildren();
+  const top=[...byProduct.values()].sort((a,b)=>b.qty-a.qty||b.revenue-a.revenue).slice(0,5);
+  if(!top.length)add(list,'p','ยังไม่มียอดขายในเดือนนี้');
+  top.forEach((p,i)=>{const row=add(list,'div','');row.className='row';add(row,'span',(i+1)+'. '+p.name);add(row,'strong',p.qty+' ชิ้น | '+money(p.revenue))});
+  msg(truncated?'แสดงผลจาก 20,000 รายการแรกของช่วงเวลา ผลรวมอาจไม่ครบ':'อัปเดตข้อมูลสำเร็จ');
+ }catch(e){msg('โหลด Dashboard ไม่สำเร็จ: '+e.message)}finally{$('refresh').disabled=false}
+ }
+ $('refresh').addEventListener('click',load);await load();
+}
+start().catch(e=>msg('เกิดข้อผิดพลาด: '+e.message));
+</script></body></html>
