@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ร้านค้าของฉัน - ระบบสต๊อก</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:Tahoma,sans-serif;background:#f1f5f9;color:#1e293b;margin:0;padding:18px}
+.app{max-width:900px;margin:auto}
+h1{text-align:center;color:#2563eb}
+.subtitle{text-align:center;color:#64748b}
+.card{background:white;border-radius:14px;padding:20px;margin:15px 0;box-shadow:0 2px 8px #0001}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.stat{background:#eff6ff;border-radius:12px;padding:16px}
+.stat strong{display:block;font-size:23px;color:#1d4ed8;margin-top:8px;overflow-wrap:anywhere}
+label{display:block;margin-top:12px;font-weight:bold}
+input,select{width:100%;padding:11px;margin-top:6px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px}
+button{border:0;background:#2563eb;color:white;padding:11px 16px;border-radius:8px;cursor:pointer;margin-top:12px}
+button:hover{background:#1d4ed8}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}
+button.danger{background:#dc2626}
+button.danger:hover{background:#b91c1c}
+button:disabled{opacity:.5;cursor:not-allowed}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.product{padding:14px 0;border-bottom:1px solid #e2e8f0}
+.product:last-child{border-bottom:0}
+.product strong{font-size:17px}
+.product p{margin:7px 0;color:#475569}
+.badge{display:inline-block;padding:5px 9px;border-radius:8px;background:#dcfce7;color:#166534;font-size:13px}
+.badge.low{background:#fef3c7;color:#92400e}
+.badge.out{background:#fee2e2;color:#991b1b}
+.note{font-size:13px;color:#64748b}
+.message{color:#166534;min-height:22px}
+@media(max-width:600px){.stats,.row{grid-template-columns:1fr}}
+@media print {
+  body { background: white; padding: 0; }
+  .app { display: none; }
+  #receiptPrint {
+    display: block !important;
+    font-family: Tahoma, sans-serif;
+    color: black;
+    padding: 10px;
+  }
+}
+
+#receiptPrint {
+  display: none;
+}
+
+</style>
+</head>
+<body>
+<main class="app">
+<h1>🛒 ร้านค้าของฉัน</h1>
+<p class="subtitle">ระบบขายสินค้าและจัดการสต๊อก</p>
+
+<section class="stats">
+<div class="stat">💰 ยอดขายรวม<strong id="salesTotal">฿0</strong></div>
+<div class="stat">📈 กำไรรวม<strong id="profitTotal">฿0</strong></div>
+<div class="stat">📦 สินค้าคงเหลือ<strong id="stockTotal">0</strong></div>
+</section>
+
+<section class="card">
+<h2>➕ เพิ่มสินค้าเข้าสต๊อก</h2>
+<form id="productForm">
+<label for="productName">ชื่อสินค้า</label>
+<input id="productName" required maxlength="100" placeholder="เช่น น้ำดื่ม">
+<div class="row">
+<div>
+<label for="productPrice">ราคาขายต่อชิ้น</label>
+<input id="productPrice" type="number" min="0" step="0.01" required>
+</div>
+<div>
+<label for="productCost">ต้นทุนต่อชิ้น</label>
+<input id="productCost" type="number" min="0" step="0.01" required>
+</div>
+</div>
+<label for="productQty">จำนวนสินค้าเริ่มต้น</label>
+<input id="productQty" type="number" min="0" step="1" required>
+<button type="submit">บันทึกสินค้า</button>
+</form>
+</section>
+
+<section class="card">
+<h2>💳 ขายสินค้า</h2>
+<form id="saleForm">
+<label for="saleProduct">เลือกสินค้า</label>
+<select id="saleProduct" required></select>
+<label for="saleQty">จำนวนที่ขาย</label>
+<input id="saleQty" type="number" min="1" step="1" value="1" required>
+<button type="submit">ยืนยันการขายและตัดสต๊อก</button>
+</form>
+<p class="note">เมื่อขายสำเร็จ จำนวนสินค้าจะลดลงทันที</p>
+</section>
+
+<section class="card">
+<h2>📦 รายการสินค้า</h2>
+<div id="productList"></div>
+</section>
+
+<section class="card">
+<h2>🧾 ประวัติการขาย</h2>
+<div id="saleList"></div>
+<button type="button" id="printReceipt">
+  🧾 พิมพ์ใบเสร็จรายการล่าสุด
+</button>
+</section>
+<p class="message" id="message" role="status" aria-live="polite"></p>
+<p class="note">ข้อมูลเก็บไว้ในเบราว์เซอร์นี้ ควรสำรองข้อมูลเป็นประจำ</p>
+</main>
+
+<script>
+const productKey="myShopProductsV2";
+const saleKey="myShopSales";
+function load(key){
+ try{
+  const value=JSON.parse(localStorage.getItem(key)||"[]");
+  return Array.isArray(value)?value:[];
+ }catch{return []}
+}
+let products=load(productKey).filter(p=>
+ p&&typeof p.id==="string"&&typeof p.name==="string"&&
+ Number.isFinite(p.price)&&p.price>=0&&
+ Number.isFinite(p.cost)&&p.cost>=0&&
+ Number.isSafeInteger(p.qty)&&p.qty>=0
+);
+let sales=load(saleKey).filter(s=>
+ s&&typeof s.name==="string"&&
+ Number.isFinite(s.price)&&Number.isFinite(s.cost)&&
+ Number.isSafeInteger(s.qty)&&s.qty>0
+);
+const el=id=>document.getElementById(id);
+const money=n=>"฿"+n.toLocaleString("th-TH",{minimumFractionDigits:2,maximumFractionDigits:2});
+function message(text){el("message").textContent=text}
+function persist(){
+ try{
+  localStorage.setItem(productKey,JSON.stringify(products));
+  localStorage.setItem(saleKey,JSON.stringify(sales));
+  return true;
+ }catch{
+  message("บันทึกข้อมูลไม่สำเร็จ กรุณาตรวจสอบพื้นที่จัดเก็บ");
+  return false;
+ }
+}
+function addText(parent,tag,text){
+ const node=document.createElement(tag);
+ node.textContent=text;
+ parent.appendChild(node);
+ return node;
+}
+function render(){
+ const productList=el("productList"),saleList=el("saleList"),select=el("saleProduct");
+ productList.replaceChildren();
+ saleList.replaceChildren();
+ select.replaceChildren();
+ let stock=0;
+ products.forEach(p=>{
+  stock+=p.qty;
+  const item=document.createElement("div");
+  item.className="product";
+  addText(item,"strong",p.name);
+  addText(item,"p","ราคาขาย "+money(p.price)+" | ต้นทุน "+money(p.cost));
+  const badge=addText(item,"span",p.qty===0?"สินค้าหมด":p.qty<=5?"ใกล้หมด: "+p.qty+" ชิ้น":"คงเหลือ: "+p.qty+" ชิ้น");
+  badge.className="badge"+(p.qty===0?" out":p.qty<=5?" low":"");
+  const refill=document.createElement("button");
+  refill.type="button";
+  refill.textContent="เติมสต๊อก";
+  refill.style.marginLeft="10px";
+  refill.addEventListener("click",()=>{
+   const raw=prompt("ต้องการเพิ่มสินค้าอีกกี่ชิ้น?");
+   if(raw===null)return;
+   const n=Number(raw);
+   if(!raw.trim()||!Number.isSafeInteger(n)||n<=0||
+      !Number.isSafeInteger(p.qty+n)){
+    message("กรุณากรอกจำนวนเต็มที่มากกว่า 0");return;
+   }
+   p.qty+=n;
+   if(persist()){message("เติมสต๊อกเรียบร้อย");render()}
+  });
+  item.appendChild(refill);
+  productList.appendChild(item);
+  if(p.qty>0){
+   const option=document.createElement("option");
+   option.value=p.id;
+   option.textContent=p.name+" (เหลือ "+p.qty+")";
+   select.appendChild(option);
+  }
+ });
+ if(!products.length)addText(productList,"p","ยังไม่มีสินค้า");
+ if(!select.options.length){
+  const option=document.createElement("option");
+  option.textContent="ไม่มีสินค้าพร้อมขาย";
+  option.value="";
+  select.appendChild(option);
+ }
+ el("stockTotal").textContent=stock.toLocaleString("th-TH");
+ let total=0,profit=0;
+ sales.forEach(s=>{
+  const revenue=s.price*s.qty;
+  const gain=(s.price-s.cost)*s.qty;
+  total+=revenue;profit+=gain;
+ });
+ el("salesTotal").textContent=money(total);
+ el("profitTotal").textContent=money(profit);
+ sales.slice().reverse().forEach(s=>{
+  const item=document.createElement("div");
+  item.className="product";
+  addText(item,"strong",s.name);
+  addText(item,"p","ขาย "+s.qty+" ชิ้น | ยอดขาย "+money(s.price*s.qty)+
+   " | กำไร "+money((s.price-s.cost)*s.qty));
+  saleList.appendChild(item);
+ });
+ if(!sales.length)addText(saleList,"p","ยังไม่มีประวัติการขาย");
+}
+el("productForm").addEventListener("submit",e=>{
+ e.preventDefault();
+ const name=el("productName").value.trim();
+ const price=Number(el("productPrice").value);
+ const cost=Number(el("productCost").value);
+ const qty=Number(el("productQty").value);
+ if(!name||!Number.isFinite(price)||!Number.isFinite(cost)||
+    price<0||cost<0||!Number.isSafeInteger(qty)||qty<0){
+  message("กรุณากรอกข้อมูลสินค้าให้ถูกต้อง");return;
+ }
+ products.push({id:crypto.randomUUID(),name,price,cost,qty});
+ if(persist()){
+  e.target.reset();message("เพิ่มสินค้าเรียบร้อย");render();
+ }
+});
+el("saleForm").addEventListener("submit",e=>{
+ e.preventDefault();
+ const p=products.find(x=>x.id===el("saleProduct").value);
+ const qty=Number(el("saleQty").value);
+ if(!p||!Number.isSafeInteger(qty)||qty<=0||qty>p.qty){
+  message("จำนวนขายไม่ถูกต้องหรือสินค้าไม่เพียงพอ");return;
+ }
+ p.qty-=qty;
+ sales.push({name:p.name,price:p.price,cost:p.cost,qty});
+ if(persist()){
+  el("saleQty").value=1;
+  message("ขายสำเร็จ ตัดสต๊อกแล้ว");render();
+ }
+});
+render();
+document.getElementById("printReceipt").addEventListener("click", () => {
+  if (sales.length === 0) {
+    alert("ยังไม่มีรายการขาย");
+    return;
+  }
+
+  const sale = sales[sales.length - 1];
+  const receipt = document.getElementById("receiptPrint");
+  receipt.replaceChildren();
+
+  const heading = document.createElement("h2");
+  heading.textContent = "ใบเสร็จรับเงิน";
+
+  const shop = document.createElement("p");
+  shop.textContent = "ร้านค้าของฉัน";
+
+  const date = document.createElement("p");
+  date.textContent = "วันที่พิมพ์: " +
+    new Date().toLocaleString("th-TH");
+
+  const product = document.createElement("p");
+  product.textContent = "สินค้า: " + sale.name;
+
+  const qty = document.createElement("p");
+  qty.textContent = "จำนวน: " + sale.qty + " ชิ้น";
+
+  const price = document.createElement("p");
+  price.textContent = "ราคาต่อชิ้น: " + money(sale.price);
+
+  const total = document.createElement("h3");
+  total.textContent = "ยอดรวม: " +
+    money(sale.price * sale.qty);
+
+  const thanks = document.createElement("p");
+  thanks.textContent = "ขอบคุณที่ใช้บริการ";
+
+  receipt.append(
+    heading, shop, date, product,
+    qty, price, total, thanks
+  );
+
+  window.print();
+});
+</script>
+<div id="receiptPrint"></div>
+</body>
+</html>
