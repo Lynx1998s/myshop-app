@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MyShopApp - สินค้าออนไลน์</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:Tahoma,sans-serif;background:#f1f5f9;margin:0;padding:20px;color:#1e293b}
+main{max-width:750px;margin:auto}
+h1{color:#2563eb}
+.card{background:white;padding:22px;border-radius:14px;margin:16px 0;box-shadow:0 2px 10px #0001}
+label{display:block;margin-top:12px}
+input{width:100%;padding:12px;margin-top:5px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px}
+button{background:#2563eb;color:white;border:0;padding:12px 20px;border-radius:8px;margin-top:16px;cursor:pointer}
+button:disabled{opacity:.5}
+.item{border-bottom:1px solid #e2e8f0;padding:12px 0;overflow-wrap:anywhere}
+.item:last-child{border-bottom:0}
+.muted{color:#64748b}
+#message{overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+<h1>📦 จัดการสินค้าออนไลน์</h1>
+<p id="account">กำลังตรวจสอบบัญชี...</p>
+
+<section class="card">
+<h2>➕ เพิ่มสินค้า</h2>
+<form id="productForm" hidden>
+<label for="name">ชื่อสินค้า</label>
+<input id="name" maxlength="100" required>
+
+<label for="price">ราคาขาย (บาท)</label>
+<input id="price" type="number" min="0" step="0.01" required>
+
+<label for="cost">ต้นทุน (บาท)</label>
+<input id="cost" type="number" min="0" step="0.01" required>
+
+<label for="stock">จำนวนสต๊อก</label>
+<input id="stock" type="number" min="0" step="1" required>
+
+<button id="saveBtn" type="submit">💾 บันทึกสินค้าออนไลน์</button>
+</form>
+</section>
+
+<section class="card">
+<h2>📋 สินค้าในร้าน</h2>
+<div id="products"></div>
+</section>
+
+<p id="message" role="status" aria-live="polite"></p>
+</main>
+
+<script type="module">
+import { createClient } from
+"https://esm.sh/@supabase/supabase-js@2";
+
+// ใส่ค่าเดียวกับ login.html
+const URL = "ใส่_PROJECT_URL_ตรงนี้";
+const KEY = "ใส่_PUBLISHABLE_KEY_ตรงนี้";
+
+const el = id => document.getElementById(id);
+const money = n => "฿" + Number(n).toLocaleString("th-TH", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+});
+const status = text => el("message").textContent = text;
+
+async function start() {
+  if (!URL.startsWith("https://") ||
+      URL.includes("ใส่_") ||
+      KEY.includes("ใส่_")) {
+    status("กรุณาตั้งค่า Project URL และ Publishable Key");
+    return;
+  }
+
+  const db = createClient(URL, KEY);
+
+  const { data: auth, error: authError } =
+    await db.auth.getUser();
+
+  if (authError || !auth.user) {
+    el("account").textContent = "ยังไม่ได้เข้าสู่ระบบ";
+    status("กรุณาเข้าสู่ระบบที่ login.html ก่อน");
+    return;
+  }
+
+  el("account").textContent = "บัญชี: " + auth.user.email;
+
+  const { data: shops, error: shopError } = await db
+    .from("shops")
+    .select("id,name")
+    .eq("owner_id", auth.user.id)
+    .order("created_at", { ascending: true })
+    .limit(1);
+
+  if (shopError) throw shopError;
+
+  if (!shops || shops.length === 0) {
+    status("ยังไม่มีร้านค้า กรุณาสร้างร้านค้าที่ shop.html");
+    return;
+  }
+
+  const shop = shops[0];
+  el("account").textContent += " | ร้าน: " + shop.name;
+  el("productForm").hidden = false;
+
+  async function loadProducts() {
+    const { data, error } = await db
+      .from("products")
+      .select("id,name,price,cost,stock")
+      .eq("shop_id", shop.id)
+      .order("created_at", { ascending: false });
+
+    if (error) throw error;
+
+    const list = el("products");
+    list.replaceChildren();
+
+    if (!data.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "ยังไม่มีสินค้า";
+      list.appendChild(empty);
+      return;
+    }
+
+    data.forEach(p => {
+      const item = document.createElement("div");
+      item.className = "item";
+
+      const title = document.createElement("strong");
+      title.textContent = p.name;
+
+      const details = document.createElement("p");
+      details.textContent =
+        "ราคาขาย " + money(p.price) +
+        " | ต้นทุน " + money(p.cost) +
+        " | คงเหลือ " + p.stock + " ชิ้น";
+
+      item.append(title, details);
+      list.appendChild(item);
+    });
+  }
+
+  el("productForm").addEventListener("submit", async e => {
+    e.preventDefault();
+
+    const name = el("name").value.trim();
+    const price = Number(el("price").value);
+    const cost = Number(el("cost").value);
+    const stock = Number(el("stock").value);
+
+    if (!name ||
+        !Number.isFinite(price) || price < 0 || price > 9999999999.99 ||
+        !Number.isFinite(cost) || cost < 0 || cost > 9999999999.99 ||
+        !Number.isSafeInteger(stock) || stock < 0 ||
+        stock > 2147483647) {
+      status("กรุณากรอกข้อมูลให้ถูกต้อง");
+      return;
+    }
+
+    el("saveBtn").disabled = true;
+    status("กำลังบันทึกสินค้า...");
+
+    try {
+      const { error } = await db.from("products").insert({
+        shop_id: shop.id,
+        name,
+        price,
+        cost,
+        stock
+      });
+
+      if (error) throw error;
+
+      e.target.reset();
+      status("✅ บันทึกสินค้าออนไลน์สำเร็จ");
+      await loadProducts();
+    } catch (error) {
+      status("เกิดข้อผิดพลาด: " + error.message);
+    } finally {
+      el("saveBtn").disabled = false;
+    }
+  });
+
+  await loadProducts();
+}
+
+start().catch(error => {
+  status("เกิดข้อผิดพลาด: " + error.message);
+});
+</script>
+</body>
+</html>
