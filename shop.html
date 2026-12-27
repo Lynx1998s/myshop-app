@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MyShopApp - จัดการร้านค้า</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  font-family: Tahoma, sans-serif;
+  background: #f1f5f9;
+  padding: 20px;
+  margin: 0;
+}
+.card {
+  background: white;
+  max-width: 480px;
+  margin: 40px auto;
+  padding: 25px;
+  border-radius: 16px;
+  box-shadow: 0 3px 15px #00000012;
+}
+h1 { color: #2563eb; }
+input {
+  width: 100%;
+  padding: 12px;
+  margin-top: 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+}
+button {
+  padding: 12px 18px;
+  margin-top: 15px;
+  background: #2563eb;
+  color: white;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+#message { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main class="card">
+<h1>🏪 ร้านค้าของฉัน</h1>
+<p id="account">กำลังตรวจสอบบัญชี...</p>
+
+<form id="shopForm" hidden>
+  <label for="shopName">ชื่อร้านค้า</label>
+  <input id="shopName" required maxlength="100"
+         placeholder="เช่น ร้านค้าของฉัน">
+  <button type="submit" id="saveBtn">สร้างร้านค้า</button>
+</form>
+
+<section id="shopInfo" hidden>
+  <h2>✅ ร้านค้าของคุณ</h2>
+  <p id="currentShop"></p>
+</section>
+
+<p id="message" role="status" aria-live="polite"></p>
+</main>
+
+<script type="module">
+import { createClient } from
+  "https://esm.sh/@supabase/supabase-js@2";
+
+// ใช้ค่าเดียวกับที่ตั้งไว้ใน login.html
+const SUPABASE_URL = "https://slkgqhthtonwwjwtpxnv.supabase.co";
+const SUPABASE_KEY = "sb_publishable_BRF4ai3EPb18BDWVtv9phQ__tshGpXA";
+
+const message = document.getElementById("message");
+const form = document.getElementById("shopForm");
+const saveBtn = document.getElementById("saveBtn");
+
+async function start() {
+  if (!SUPABASE_URL.startsWith("https://") ||
+      SUPABASE_URL.includes("ใส่_") ||
+      SUPABASE_KEY.includes("ใส่_")) {
+    message.textContent = "กรุณาตั้งค่า Supabase ก่อน";
+    return;
+  }
+
+  const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  const { data: userData, error: userError } =
+    await supabase.auth.getUser();
+
+  if (userError || !userData.user) {
+    message.textContent = "กรุณาเข้าสู่ระบบก่อน";
+    document.getElementById("account").textContent =
+      "ยังไม่ได้เข้าสู่ระบบ";
+    return;
+  }
+
+  const user = userData.user;
+
+  document.getElementById("account").textContent =
+    "บัญชี: " + user.email;
+
+  async function showShop() {
+    const { data, error } = await supabase
+      .from("shops")
+      .select("id,name")
+      .eq("owner_id", user.id)
+      .order("created_at", { ascending: true })
+      .limit(1);
+
+    if (error) {
+      message.textContent = "อ่านข้อมูลร้านค้าไม่สำเร็จ: " + error.message;
+      return;
+    }
+
+    if (data.length > 0) {
+      form.hidden = true;
+      document.getElementById("shopInfo").hidden = false;
+      document.getElementById("currentShop").textContent =
+        data[0].name;
+      message.textContent = "เชื่อมต่อร้านค้าเรียบร้อย";
+    } else {
+      form.hidden = false;
+      document.getElementById("shopInfo").hidden = true;
+      message.textContent = "ยังไม่มีร้านค้า กรุณาสร้างร้านค้า";
+    }
+  }
+
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+
+    const name = document.getElementById("shopName").value.trim();
+    if (!name) {
+      message.textContent = "กรุณากรอกชื่อร้านค้า";
+      return;
+    }
+
+    saveBtn.disabled = true;
+    message.textContent = "กำลังสร้างร้านค้า...";
+
+    const { error } = await supabase
+      .from("shops")
+      .insert({
+        owner_id: user.id,
+        name: name
+      });
+
+    saveBtn.disabled = false;
+
+    if (error) {
+      message.textContent =
+        "สร้างร้านค้าไม่สำเร็จ: " + error.message;
+      return;
+    }
+
+    await showShop();
+  });
+
+  await showShop();
+}
+
+start().catch(error => {
+  message.textContent = "เกิดข้อผิดพลาด: " + error.message;
+});
+</script>
+</body>
+</html>
