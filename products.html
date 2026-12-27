@@ -48,6 +48,28 @@ button:disabled{opacity:.5}
 <h2>📋 สินค้าในร้าน</h2>
 <div id="products"></div>
 </section>
+<section class="card">
+  <h2>🛒 ขายสินค้าออนไลน์</h2>
+
+  <form id="saleForm" hidden>
+    <label for="saleProduct">เลือกสินค้า</label>
+    <select id="saleProduct" required
+      style="width:100%;padding:12px;margin-top:8px">
+    </select>
+
+    <label for="saleQty">จำนวนที่ขาย</label>
+    <input id="saleQty"
+      type="number"
+      min="1"
+      step="1"
+      value="1"
+      required>
+
+    <button id="sellBtn" type="submit">
+      💰 ยืนยันการขาย
+    </button>
+  </form>
+</section>
 
 <p id="message" role="status" aria-live="polite"></p>
 </main>
@@ -237,7 +259,89 @@ item.append(title, details, refillBtn);
 
   await loadProducts();
 }
+  // โหลดสินค้าเข้าสู่ช่องเลือก
+  async function loadSaleOptions() {
+    const { data, error } = await db
+      .from("products")
+      .select("id,name,stock,price")
+      .eq("shop_id", shop.id)
+      .gt("stock", 0)
+      .order("name");
 
+    if (error) throw error;
+
+    const select = el("saleProduct");
+    select.replaceChildren();
+
+    for (const p of data) {
+      const option = document.createElement("option");
+      option.value = p.id;
+      option.textContent =
+        p.name + " | เหลือ " + p.stock +
+        " | " + money(p.price);
+      select.appendChild(option);
+    }
+
+    el("sellBtn").disabled = data.length === 0;
+    if (!data.length) {
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = "ไม่มีสินค้าพร้อมขาย";
+      select.appendChild(option);
+    }
+  }
+
+  el("saleForm").hidden = false;
+
+  el("saleForm").addEventListener("submit", async e => {
+    e.preventDefault();
+
+    const productId = el("saleProduct").value;
+    const qty = Number(el("saleQty").value);
+
+    if (!productId ||
+        !Number.isSafeInteger(qty) ||
+        qty <= 0 ||
+        qty > 2147483647) {
+      status("กรุณาเลือกสินค้าและจำนวนที่ถูกต้อง");
+      return;
+    }
+
+    if (!confirm("ยืนยันการขาย " + qty + " ชิ้น?")) {
+      return;
+    }
+
+    el("sellBtn").disabled = true;
+    status("กำลังบันทึกยอดขาย...");
+
+    try {
+      const { data, error } = await db.rpc(
+        "sell_product",
+        {
+          p_product_id: productId,
+          p_quantity: qty
+        }
+      );
+
+      if (error) throw error;
+
+      el("saleQty").value = 1;
+
+      await loadProducts();
+      await loadSaleOptions();
+
+      status("✅ ขายสำเร็จ เลขรายการ: " + data);
+    } catch (error) {
+      status("เกิดข้อผิดพลาด: " + error.message);
+    } finally {
+      if (el("saleProduct").value) {
+        el("sellBtn").disabled = false;
+      }
+    }
+  });
+
+  await loadProducts();
+  await loadSaleOptions();
 start().catch(error => {
   status("เกิดข้อผิดพลาด: " + error.message);
 });
