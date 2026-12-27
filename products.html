@@ -261,35 +261,47 @@ item.append(title, details, refillBtn);
 }
   // โหลดสินค้าเข้าสู่ช่องเลือก
   async function loadSaleOptions() {
-    const { data, error } = await db
-      .from("products")
-      .select("id,name,stock,price")
-      .eq("shop_id", shop.id)
-      .gt("stock", 0)
-      .order("name");
+  const select = el("saleProduct");
 
-    if (error) throw error;
+  select.replaceChildren();
 
-    const select = el("saleProduct");
-    select.replaceChildren();
+  const { data, error } = await db
+    .from("products")
+    .select("id,name,stock,price")
+    .eq("shop_id", shop.id)
+    .order("name");
 
-    for (const p of data) {
-      const option = document.createElement("option");
-      option.value = p.id;
-      option.textContent =
-        p.name + " | เหลือ " + p.stock +
-        " | " + money(p.price);
-      select.appendChild(option);
-    }
-
-    el("sellBtn").disabled = data.length === 0;
-    if (!data.length) {
-      const option = document.createElement("option");
-      option.value = "";
-      option.textContent = "ไม่มีสินค้าพร้อมขาย";
-      select.appendChild(option);
-    }
+  if (error) {
+    status("โหลดสินค้าไม่สำเร็จ: " + error.message);
+    el("sellBtn").disabled = true;
+    return;
   }
+
+  const available = data.filter(p => p.stock > 0);
+
+  if (available.length === 0) {
+    const option = document.createElement("option");
+    option.value = "";
+    option.textContent = "ไม่มีสินค้าพร้อมขาย";
+    select.appendChild(option);
+    el("sellBtn").disabled = true;
+    return;
+  }
+
+  available.forEach(p => {
+    const option = document.createElement("option");
+
+    option.value = p.id;
+    option.textContent =
+      p.name +
+      " | คงเหลือ " + p.stock +
+      " ชิ้น | ราคา " + money(p.price);
+
+    select.appendChild(option);
+  });
+
+  el("sellBtn").disabled = false;
+}
 
   el("saleForm").hidden = false;
 
