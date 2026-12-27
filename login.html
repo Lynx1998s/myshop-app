@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MyShopApp - เข้าสู่ระบบ</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  font-family: Tahoma, sans-serif;
+  background: #eff6ff;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 20px;
+}
+.card {
+  background: white;
+  padding: 30px;
+  border-radius: 16px;
+  width: 100%;
+  max-width: 400px;
+  box-shadow: 0 5px 25px #00000012;
+}
+h1 { color: #2563eb; text-align: center; }
+input {
+  width: 100%;
+  padding: 13px;
+  margin: 8px 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 16px;
+}
+button {
+  width: 100%;
+  padding: 13px;
+  margin-top: 10px;
+  background: #2563eb;
+  color: white;
+  border: 0;
+  border-radius: 8px;
+  font-size: 16px;
+  cursor: pointer;
+}
+button:disabled { opacity: .6; cursor: wait; }
+.secondary { background: #475569; }
+#message { text-align: center; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>🛒 MyShopApp</h1>
+  <p style="text-align:center">ระบบสมาชิกสำหรับร้านค้า</p>
+
+  <form id="authForm">
+    <label for="email">อีเมล</label>
+    <input id="email" type="email" autocomplete="email" required
+           placeholder="กรอกอีเมล">
+
+    <label for="password">รหัสผ่าน</label>
+    <input id="password" type="password" minlength="6"
+           autocomplete="current-password" required
+           placeholder="กรอกรหัสผ่าน">
+
+    <button id="loginBtn" type="submit">เข้าสู่ระบบ</button>
+    <button id="signupBtn" class="secondary" type="button">
+      สมัครสมาชิก
+    </button>
+  </form>
+
+  <p id="message" role="status" aria-live="polite"></p>
+</div>
+
+<script type="module">
+import { createClient } from
+  "https://esm.sh/@supabase/supabase-js@2";
+
+const SUPABASE_URL = "https://slkgqhthtonwwjwtpxnv.supabase.co";
+const SUPABASE_KEY = "sb_publishable_BRF4ai3EPb18BDWVtv9phQ__tshGpXA";
+
+const message = document.getElementById("message");
+const loginBtn = document.getElementById("loginBtn");
+const signupBtn = document.getElementById("signupBtn");
+
+const configured =
+  SUPABASE_URL.startsWith("https://") &&
+  !SUPABASE_URL.includes("ใส่_") &&
+  !SUPABASE_KEY.includes("ใส่_");
+
+if (!configured) {
+  message.textContent = "กรุณาตั้งค่า Supabase URL และ Key ก่อน";
+  loginBtn.disabled = true;
+  signupBtn.disabled = true;
+}
+
+const supabase = configured
+  ? createClient(SUPABASE_URL, SUPABASE_KEY)
+  : null;
+
+function getCredentials() {
+  return {
+    email: document.getElementById("email").value.trim(),
+    password: document.getElementById("password").value
+  };
+}
+
+async function runAuth(action) {
+  if (!supabase) return;
+
+  loginBtn.disabled = true;
+  signupBtn.disabled = true;
+  message.textContent = "กำลังดำเนินการ...";
+
+  try {
+    const credentials = getCredentials();
+
+    const result = action === "signup"
+      ? await supabase.auth.signUp(credentials)
+      : await supabase.auth.signInWithPassword(credentials);
+
+    if (result.error) throw result.error;
+
+    if (action === "signup" && !result.data.session) {
+      message.textContent =
+        "สมัครสมาชิกแล้ว กรุณาตรวจสอบอีเมลเพื่อยืนยันบัญชี";
+    } else if (result.data.session) {
+      message.textContent = "เข้าสู่ระบบสำเร็จ";
+      window.location.href = "./index.html";
+    } else {
+      message.textContent = "กรุณาตรวจสอบสถานะบัญชี";
+    }
+  } catch (error) {
+    message.textContent = "ดำเนินการไม่สำเร็จ: " + error.message;
+  } finally {
+    loginBtn.disabled = false;
+    signupBtn.disabled = false;
+  }
+}
+
+document.getElementById("authForm").addEventListener(
+  "submit",
+  event => {
+    event.preventDefault();
+    runAuth("login");
+  }
+);
+
+signupBtn.addEventListener("click", () => {
+  if (document.getElementById("authForm").reportValidity()) {
+    runAuth("signup");
+  }
+});
+</script>
+</body>
+</html>
