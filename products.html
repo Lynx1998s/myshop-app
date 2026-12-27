@@ -51,7 +51,7 @@ button:disabled{opacity:.5}
 <section class="card">
   <h2>🛒 ขายสินค้าออนไลน์</h2>
 
-  <form id="saleForm">
+  <form id="saleForm" hidden>
     <label for="saleProduct">เลือกสินค้า</label>
     <select id="saleProduct" required
       style="width:100%;padding:12px;margin-top:8px">
@@ -250,6 +250,7 @@ item.append(title, details, refillBtn);
       e.target.reset();
       status("✅ บันทึกสินค้าออนไลน์สำเร็จ");
       await loadProducts();
+      await loadSaleOptions();
     } catch (error) {
       status("เกิดข้อผิดพลาด: " + error.message);
     } finally {
@@ -257,8 +258,6 @@ item.append(title, details, refillBtn);
     }
   });
 
-  await loadProducts();
-}
   // โหลดสินค้าเข้าสู่ช่องเลือก
   async function loadSaleOptions() {
   const select = el("saleProduct");
@@ -271,13 +270,9 @@ item.append(title, details, refillBtn);
   .eq("shop_id", shop.id)
   .order("name");
 
-console.log("ข้อมูลสินค้าสำหรับขาย:", {
-  data,
-  error,
-  shopId: shop.id
-});
 
-  const available = data.filter(p => p.stock > 0);
+  if (error) throw error;
+  const available = (data || []).filter(p => Number(p.stock) > 0);
 
   if (available.length === 0) {
     const option = document.createElement("option");
@@ -339,10 +334,13 @@ console.log("ข้อมูลสินค้าสำหรับขาย:", 
 
       el("saleQty").value = 1;
 
-      await loadProducts();
-      await loadSaleOptions();
-
       status("✅ ขายสำเร็จ เลขรายการ: " + data);
+      try {
+        await loadProducts();
+        await loadSaleOptions();
+      } catch (refreshError) {
+        status("✅ ขายสำเร็จ แต่โหลดข้อมูลล่าสุดไม่สำเร็จ กรุณารีเฟรชหน้า: " + refreshError.message);
+      }
     } catch (error) {
       status("เกิดข้อผิดพลาด: " + error.message);
     } finally {
@@ -354,6 +352,7 @@ console.log("ข้อมูลสินค้าสำหรับขาย:", 
 
   await loadProducts();
   await loadSaleOptions();
+}
 start().catch(error => {
   status("เกิดข้อผิดพลาด: " + error.message);
 });
