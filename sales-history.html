@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MyShopApp - ประวัติการขาย</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:22px;background:#f1f5f9;color:#17243c;font:16px Tahoma,sans-serif}main{max-width:850px;margin:auto}h1{color:#2563eb}.card{background:white;border-radius:14px;padding:20px;margin:14px 0;box-shadow:0 2px 10px #0001}.row{border-bottom:1px solid #e2e8f0;padding:14px 0;display:flex;justify-content:space-between;gap:15px;align-items:center}.row:last-child{border-bottom:0}button{border:0;border-radius:8px;background:#2563eb;color:white;padding:10px 14px;cursor:pointer}button:disabled{opacity:.5;cursor:default}button:focus-visible,a:focus-visible{outline:3px solid #f59e0b}a{color:#1d4ed8}small,.muted{color:#64748b}#message{overflow-wrap:anywhere}#receipt{display:none}.receipt-line{display:flex;justify-content:space-between;gap:10px;margin:10px 0}.receipt-line span:last-child{text-align:right}@media(max-width:550px){.row{align-items:flex-start;flex-direction:column}}@media print{body{background:white;padding:0;color:black}main{display:none!important}#receipt{display:block!important;max-width:80mm;margin:auto;padding:10mm 4mm;font:12px Tahoma,sans-serif}#receipt h2{text-align:center}#receipt hr{border:0;border-top:1px dashed #555}}
+</style></head><body>
+<main><h1>🧾 ประวัติการขายออนไลน์</h1><p id="account">กำลังตรวจสอบบัญชี...</p><p><a href="./products.html">← กลับไปจัดการสินค้า</a></p><section class="card"><h2>รายการขายล่าสุด</h2><p class="muted">แสดงครั้งละ 30 รายการ เรียงจากใหม่ไปเก่า</p><div id="list"></div><p><button type="button" id="more" hidden>ดูรายการเก่ากว่า</button></p></section><p id="message" role="status" aria-live="polite"></p></main>
+<section id="receipt" aria-label="ใบเสร็จสำหรับพิมพ์"></section>
+<script type="module">
+import {createClient} from 'https://esm.sh/@supabase/supabase-js@2';
+// Publishable key and project URL from your existing MyShopApp setup.
+const URL='https://slkgqhthtonwwjwtpxnv.supabase.co';
+const KEY='sb_publishable_BRF4ai3EPb18BDWVtv9phQ__tshGpXA';
+const $=id=>document.getElementById(id);
+const money=n=>'฿'+Number(n).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2});
+const dateTime=d=>new Date(d).toLocaleString('th-TH',{dateStyle:'medium',timeStyle:'short'});
+const message=t=>$('message').textContent=t;
+function add(parent,tag,text){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
+function receipt(s,shop){
+ const r=$('receipt');r.replaceChildren();
+ add(r,'h2','ใบเสร็จรับเงิน');add(r,'p',shop.name);
+ add(r,'p','เลขรายการ: '+s.id);add(r,'p','วันที่ขาย: '+dateTime(s.created_at));
+ r.append(document.createElement('hr'));
+ const line=document.createElement('div');line.className='receipt-line';
+ add(line,'span',s.product_name+' × '+s.quantity);add(line,'span',money(s.unit_price*s.quantity));r.append(line);
+ add(r,'p','ราคาต่อชิ้น: '+money(s.unit_price));
+ r.append(document.createElement('hr'));
+ const total=add(r,'h3','ยอดรวม '+money(s.total ?? s.unit_price*s.quantity));total.style.textAlign='right';
+ add(r,'p','ขอบคุณที่ใช้บริการ');
+ window.print();
+}
+async function start(){
+ const db=createClient(URL,KEY);
+ const {data:auth,error:authError}=await db.auth.getUser();
+ if(authError||!auth.user){$('account').textContent='ยังไม่ได้เข้าสู่ระบบ';message('กรุณาเข้าสู่ระบบที่ login.html ก่อน');return}
+ $('account').textContent='บัญชี: '+auth.user.email;
+ const {data:shops,error:shopError}=await db.from('shops').select('id,name').eq('owner_id',auth.user.id).order('created_at',{ascending:true}).limit(1);
+ if(shopError)throw shopError;
+ if(!shops?.length){message('ยังไม่มีร้านค้า กรุณาสร้างร้านค้าที่ shop.html');return}
+ const shop=shops[0];$('account').textContent+=' | ร้าน: '+shop.name;
+ let page=0;const size=30;
+ async function load(){
+   $('more').disabled=true;message('กำลังโหลดประวัติการขาย...');
+   try{
+    const {data,error}=await db.from('sales')
+      .select('id,product_name,quantity,unit_price,unit_cost,total,created_at')
+      .eq('shop_id',shop.id).order('created_at',{ascending:false}).order('id',{ascending:false})
+      .range(page*size,(page+1)*size-1);
+    if(error)throw error;
+    if(page===0)$('list').replaceChildren();
+    for(const s of data){
+      const row=document.createElement('div');row.className='row';
+      const details=document.createElement('div');
+      add(details,'strong',s.product_name+' × '+s.quantity);
+      add(details,'p','ยอดขาย '+money(s.total ?? s.unit_price*s.quantity)+' | '+dateTime(s.created_at));
+      const btn=add(row,'button','🖨️ พิมพ์ใบเสร็จ');btn.type='button';
+      btn.addEventListener('click',()=>receipt(s,shop));
+      row.prepend(details);$('list').append(row);
+    }
+    if(page===0&&!data.length)add($('list'),'p','ยังไม่มีประวัติการขาย');
+    $('more').hidden=data.length<size;
+    message('โหลดประวัติการขายสำเร็จ');
+   }catch(e){if(page>0)page--;message('โหลดประวัติไม่สำเร็จ: '+e.message)}
+   finally{$('more').disabled=false}
+ }
+ $('more').addEventListener('click',()=>{page++;load()});
+ await load();
+}
+start().catch(e=>message('เกิดข้อผิดพลาด: '+e.message));
+</script></body></html>
